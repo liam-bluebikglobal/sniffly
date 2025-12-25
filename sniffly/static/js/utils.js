@@ -352,7 +352,12 @@ if (typeof module !== 'undefined' && module.exports) {
     sortTableData,
     goToRowInPaginatedTable,
     exportToCSV,
-    downloadCSV
+    downloadCSV,
+    exportToJSON,
+    downloadJSON,
+    saveFilterSelections,
+    loadFilterSelections,
+    clearFilterSelections
   };
 }
 
@@ -374,11 +379,34 @@ function exportToCSV(data, headers) {
   return [csvHeaders, ...csvRows].join('\n');
 }
 
+// Export data to JSON format with metadata
+function exportToJSON(data, headers, metadata = {}) {
+  const timestamp = new Date().toISOString();
+
+  const jsonData = {
+    exportInfo: {
+      timestamp: timestamp,
+      format: 'JSON',
+      source: 'Sniffly Analytics',
+      ...metadata
+    },
+    headers: headers,
+    data: data,
+    summary: {
+      totalRecords: data.length,
+      columns: headers.length
+    }
+  };
+
+  // Pretty-print JSON with 2-space indentation for readability
+  return JSON.stringify(jsonData, null, 2);
+}
+
 // Download CSV file
 function downloadCSV(csvContent, filename) {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
-    
+
   if (navigator.msSaveBlob) { // IE 10+
     navigator.msSaveBlob(blob, filename);
   } else {
@@ -389,4 +417,63 @@ function downloadCSV(csvContent, filename) {
     link.click();
     document.body.removeChild(link);
   }
+}
+
+// Download JSON file
+function downloadJSON(jsonContent, filename) {
+  const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
+  const link = document.createElement('a');
+
+  if (navigator.msSaveBlob) { // IE 10+
+    navigator.msSaveBlob(blob, filename);
+  } else {
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+}
+
+// Filter selection persistence functions
+// Note: Cookie functions (setCookie, getCookie, deleteCookie) are in cookie.js
+function saveFilterSelections(projectPath) {
+  const cookieName = `sniffly_filters_${btoa(projectPath || 'default').replace(/[^a-zA-Z0-9]/g, '')}`;
+
+  const filterSelections = {
+    typeFilter: window.typeFilterDropdown?.getSelectedValues() || [],
+    errorFilter: window.errorFilterDropdown?.getSelectedValues() || [],
+    toolFilter: window.toolFilterDropdown?.getSelectedValues() || [],
+    searchTerm: document.getElementById('search-input')?.value || '',
+    timestamp: Date.now()
+  };
+
+  setCookie(cookieName, filterSelections);
+  console.log('💾 Filter selections saved:', filterSelections);
+}
+
+function loadFilterSelections(projectPath) {
+  const cookieName = `sniffly_filters_${btoa(projectPath || 'default').replace(/[^a-zA-Z0-9]/g, '')}`;
+  const saved = getCookie(cookieName);
+
+  if (saved && saved.timestamp) {
+    // Only load if saved within last 7 days
+    const weekAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
+    if (saved.timestamp > weekAgo) {
+      console.log('🔄 Loading saved filter selections:', saved);
+      return saved;
+    } else {
+      console.log('🗑️ Clearing old filter selections (> 7 days)');
+      deleteCookie(cookieName);
+    }
+  }
+
+  return null;
+}
+
+function clearFilterSelections(projectPath) {
+  const cookieName = `sniffly_filters_${btoa(projectPath || 'default').replace(/[^a-zA-Z0-9]/g, '')}`;
+  deleteCookie(cookieName);
+  console.log('🧹 Filter selections cleared');
 }

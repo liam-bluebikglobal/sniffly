@@ -399,6 +399,64 @@ function exportCommandsToCSV() {
   downloadCSV(csvContent, `commands_export_${timestamp}.csv`);
 }
 
+function exportCommandsToJSON() {
+  // Prepare structured data for JSON export
+  const data = commandDetails.map(cmd => {
+    return {
+      id: cmd.id || null,
+      userMessage: cmd.user_message,
+      timestamp: cmd.timestamp,
+      timestampFormatted: formatTimestamp(cmd.timestamp),
+      model: cmd.model || null,
+      assistantSteps: cmd.assistant_steps,
+      toolsUsed: cmd.tools_used,
+      estimatedTokens: cmd.is_interruption ? null : (cmd.estimated_tokens || null),
+      isInterruption: cmd.is_interruption || false,
+      followedByInterruption: cmd.followed_by_interruption || false,
+      toolNames: cmd.tool_names || [],
+      toolCount: (cmd.tool_names || []).length,
+      duration: cmd.duration || null,
+      metadata: {
+        messageLength: (cmd.user_message || '').length,
+        hasNewlines: (cmd.user_message || '').includes('\n'),
+        hasSpecialChars: /[",\n\r]/.test(cmd.user_message || ''),
+        complexity: {
+          steps: cmd.assistant_steps,
+          tools: cmd.tools_used,
+          tokensPerStep: cmd.assistant_steps > 0 && !cmd.is_interruption ?
+                         (cmd.estimated_tokens || 0) / cmd.assistant_steps : null
+        }
+      }
+    };
+  });
+
+  const metadata = {
+    projectPath: window.currentProject || 'Unknown',
+    filterState: {
+      searchTerm: document.getElementById('command-search')?.value || '',
+      interruptionFilter: document.getElementById('interruption-filter')?.value || 'All Messages'
+    },
+    totalCommands: commandDetails.length,
+    commandStats: {
+      interruptions: data.filter(c => c.isInterruption).length,
+      withTools: data.filter(c => c.toolCount > 0).length,
+      avgSteps: data.length > 0 ? (data.reduce((sum, c) => sum + c.assistantSteps, 0) / data.length).toFixed(1) : 0,
+      totalTools: data.reduce((sum, c) => sum + c.toolsUsed, 0)
+    },
+    models: [...new Set(data.map(c => c.model).filter(Boolean))],
+    toolsUsed: [...new Set(data.flatMap(c => c.toolNames))],
+    dateRange: {
+      earliest: data.length > 0 ? Math.min(...data.map(c => new Date(c.timestamp).getTime())) : null,
+      latest: data.length > 0 ? Math.max(...data.map(c => new Date(c.timestamp).getTime())) : null
+    }
+  };
+
+  const headers = ['User Command', 'Timestamp', 'Model', 'Steps', 'Tools Used', 'Tokens', 'Interrupted', 'Tool Names'];
+  const jsonContent = exportToJSON(data, headers, metadata);
+  const timestamp = new Date().toISOString().split('T')[0];
+  downloadJSON(jsonContent, `commands_export_${timestamp}.json`);
+}
+
 // Export public functions to make them accessible globally
 window.initializeCommandsTable = initializeCommandsTable;
 window.filterCommands = filterCommands;
@@ -411,3 +469,4 @@ window.showAllTools = showAllTools;
 window.sortCommandsTable = sortCommandsTable;
 window.goToCommandRow = goToCommandRow;
 window.exportCommandsToCSV = exportCommandsToCSV;
+window.exportCommandsToJSON = exportCommandsToJSON;

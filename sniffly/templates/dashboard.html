@@ -9,10 +9,13 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <link rel="stylesheet" href="/static/css/dashboard.css">
+    <link rel="stylesheet" href="/static/css/multi-select-dropdown.css">
+    <link rel="stylesheet" href="/static/css/export-dropdown.css">
     <link rel="stylesheet" href="/static/css/project-selector.css">
     <link rel="stylesheet" href="/static/css/share-modal.css">
     <link rel="stylesheet" href="/static/css/date-range-picker.css">
     <script src="/static/js/constants.js"></script>
+    <script src="/static/js/cookie.js"></script>
     <script src="/static/js/utils.js"></script>
     <script src="/static/js/pricing.js"></script>
     <script src="/static/js/stats.js"></script>
@@ -23,6 +26,7 @@
     <script src="/static/js/export.js"></script>
     <script src="/static/js/jsonl-viewer.js"></script>
     <script src="/static/js/message-modal.js"></script>
+    <script src="/static/js/multiselect-dropdown.js"></script>
     <script src="/static/js/commands-tab.js"></script>
     <script src="/static/js/messages-tab.js"></script>
     <script src="/static/js/memory-monitor.js"></script>
@@ -234,9 +238,19 @@
                                     <option value="200">200</option>
                                 </select>
                             </div>
-                            <button onclick="exportCommandsToCSV()" class="btn-export" title="Export to CSV">
-                                📥 Export
-                            </button>
+                            <div class="export-dropdown">
+                                <button class="btn-export dropdown-toggle" title="Export commands">
+                                    📥 Export ▼
+                                </button>
+                                <div class="dropdown-menu">
+                                    <a href="#" onclick="exportCommandsToCSV(); return false;" class="dropdown-item">
+                                        📊 Export as CSV
+                                    </a>
+                                    <a href="#" onclick="exportCommandsToJSON(); return false;" class="dropdown-item">
+                                        📋 Export as JSON
+                                    </a>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -324,24 +338,21 @@
                     </div>
                 <div class="table-controls">
                     <div class="filter-group">
-                        <select id="type-filter">
-                            <option value="">All Types</option>
-                        </select>
+                        <div id="type-filter" data-filter="type"></div>
                     </div>
                     <div class="filter-group">
-                        <select id="error-filter">
-                            <option value="">All Messages</option>
-                            <option value="errors-only">Errors Only</option>
-                            <option value="no-errors">No Errors</option>
-                        </select>
+                        <div id="error-filter" data-filter="error"></div>
                     </div>
                     <div class="filter-group">
-                        <select id="tool-filter">
-                            <option value="">All Tools</option>
-                        </select>
+                        <div id="tool-filter" data-filter="tool"></div>
                     </div>
                     <div class="filter-group">
                         <input type="text" id="search-input" placeholder="Search messages..." class="filter-input-search">
+                    </div>
+                    <div class="filter-group">
+                        <button id="clear-filters-btn" class="btn-clear-filters" title="Clear all filters and search">
+                            🧹 Clear Filters
+                        </button>
                     </div>
                     <div class="filter-group">
                         <select id="per-page">
@@ -351,9 +362,19 @@
                             <option value="200">200</option>
                         </select>
                     </div>
-                    <button onclick="exportMessagesToCSV()" class="btn-export" title="Export to CSV">
-                        📥 Export
-                    </button>
+                    <div class="export-dropdown">
+                        <button class="btn-export dropdown-toggle" title="Export messages">
+                            📥 Export ▼
+                        </button>
+                        <div class="dropdown-menu">
+                            <a href="#" onclick="exportMessagesToCSV(); return false;" class="dropdown-item">
+                                📊 Export as CSV
+                            </a>
+                            <a href="#" onclick="exportMessagesToJSON(); return false;" class="dropdown-item">
+                                📋 Export as JSON
+                            </a>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

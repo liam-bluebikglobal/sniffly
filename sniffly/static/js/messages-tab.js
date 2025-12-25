@@ -15,35 +15,159 @@ let sortDirection = 'desc';
 
 // Initialize filters
 function initializeFilters() {
-  // Type filter - use all types from statistics, not just from loaded messages
-  const typeFilter = document.getElementById('type-filter');
-  
-  // Clear existing options except "All Types"
-  while (typeFilter.options.length > 1) {
-    typeFilter.remove(1);
+  console.log('Initializing custom multi-select filters...');
+
+  try {
+    // Check if elements exist
+    const typeFilterElement = document.getElementById('type-filter');
+    const errorFilterElement = document.getElementById('error-filter');
+    const toolFilterElement = document.getElementById('tool-filter');
+
+    if (!typeFilterElement || !errorFilterElement || !toolFilterElement) {
+      console.error('Filter elements not found');
+      return;
+    }
+
+    // Create custom dropdown instances with proper labels and options
+    console.log('Creating type filter dropdown...');
+    window.typeFilterDropdown = new MultiSelectDropdown(typeFilterElement, {
+      label: 'Message Types',
+      searchable: true,
+      items: []
+    });
+
+    console.log('Creating error filter dropdown...');
+    window.errorFilterDropdown = new MultiSelectDropdown(errorFilterElement, {
+      label: 'Error Filter',
+      searchable: false,
+      items: [
+        { value: 'errors-only', label: 'Errors Only' },
+        { value: 'no-errors', label: 'No Errors' }
+      ]
+    });
+
+    console.log('Creating tool filter dropdown...');
+    window.toolFilterDropdown = new MultiSelectDropdown(toolFilterElement, {
+      label: 'Tools Used',
+      searchable: true,
+      items: []
+    });
+
+    // Set up backward compatibility properties after dropdowns are created
+    setupBackwardCompatibility();
+
+    // Populate type filter options
+    populateTypeFilter();
+
+    // Populate tool filter options
+    populateToolFilter();
+
+    // Add event listeners (maintain existing pattern)
+    window.typeFilterDropdown.addEventListener('change', applyFiltersAndSave);
+    window.errorFilterDropdown.addEventListener('change', applyFiltersAndSave);
+    window.toolFilterDropdown.addEventListener('change', applyFiltersAndSave);
+    document.getElementById('search-input').addEventListener('input', debounce(applyFiltersAndSave, 300));
+    document.getElementById('per-page').addEventListener('change', (e) => {
+      messagesPerPage = parseInt(e.target.value);
+      currentPage = 1;
+      displayMessages();
+    });
+
+    // Restore saved filter selections from cookies
+    restoreFilterSelections();
+
+    // Setup Clear Filters button
+    setupClearFiltersButton();
+
+    console.log('Custom filter initialization complete');
+  } catch (error) {
+    console.error('Error initializing filters:', error);
+    // Fall back to basic functionality
+    initializeFallbackFilters();
   }
-  
+}
+
+// Fallback initialization if custom dropdowns fail
+function initializeFallbackFilters() {
+  console.log('Initializing fallback filter functionality...');
+  document.getElementById('search-input').addEventListener('input', debounce(applyFilters, 300));
+  document.getElementById('per-page').addEventListener('change', (e) => {
+    messagesPerPage = parseInt(e.target.value);
+    currentPage = 1;
+    displayMessages();
+  });
+}
+
+// Setup backward compatibility properties
+function setupBackwardCompatibility() {
+  console.log('Setting up backward compatibility...');
+
+  try {
+    // Type filter
+    const typeElement = document.getElementById('type-filter');
+    if (typeElement && !typeElement.hasOwnProperty('selectedOptions')) {
+      Object.defineProperty(typeElement, 'selectedOptions', {
+        get: function() {
+          return window.typeFilterDropdown ? window.typeFilterDropdown.selectedOptions : [];
+        },
+        configurable: true
+      });
+    }
+
+    // Error filter
+    const errorElement = document.getElementById('error-filter');
+    if (errorElement && !errorElement.hasOwnProperty('selectedOptions')) {
+      Object.defineProperty(errorElement, 'selectedOptions', {
+        get: function() {
+          return window.errorFilterDropdown ? window.errorFilterDropdown.selectedOptions : [];
+        },
+        configurable: true
+      });
+    }
+
+    // Tool filter
+    const toolElement = document.getElementById('tool-filter');
+    if (toolElement && !toolElement.hasOwnProperty('selectedOptions')) {
+      Object.defineProperty(toolElement, 'selectedOptions', {
+        get: function() {
+          return window.toolFilterDropdown ? window.toolFilterDropdown.selectedOptions : [];
+        },
+        configurable: true
+      });
+    }
+  } catch (error) {
+    console.error('Error setting up backward compatibility:', error);
+  }
+}
+
+// Separate function to populate type filter options
+function populateTypeFilter() {
+  const typeItems = [];
+
   if (statistics && statistics.overview && statistics.overview.message_types) {
     // Get all message types from statistics and sort them
     const allTypes = Object.keys(statistics.overview.message_types).sort();
     console.log(`Loading ${allTypes.length} message types from statistics:`, allTypes);
-    
+
     // Add tool_result as a special type if there are any messages with tool results
     const hasToolResults = allMessages.some(m => m.has_tool_result);
     if (hasToolResults && !allTypes.includes('tool_result')) {
       allTypes.push('tool_result');
       allTypes.sort();
     }
-    
+
     allTypes.forEach(type => {
       let displayName = type;
       if (type === 'tool_result') {displayName = 'tool result';}
       else if (type === 'summary') {displayName = 'summary';}
       else if (type === 'compact_summary') {displayName = 'compact summary';}
-      
+
       const count = statistics.overview.message_types[type] || 0;
-      const option = new Option(count > 0 ? `${displayName} (${count})` : displayName, type);
-      typeFilter.add(option);
+      typeItems.push({
+        value: type,
+        label: count > 0 ? `${displayName} (${count.toLocaleString()})` : displayName,
+        count: count
+      });
     });
   } else {
     // Fallback to old method if statistics not available
@@ -56,33 +180,40 @@ function initializeFilters() {
         types.add(m.type);
       }
     });
-    
+
     Array.from(types).sort().forEach(type => {
       let displayName = type;
       if (type === 'tool_result') {displayName = 'tool result';}
       else if (type === 'summary') {displayName = 'summary';}
       else if (type === 'compact_summary') {displayName = 'compact summary';}
-      const option = new Option(displayName, type);
-      typeFilter.add(option);
+
+      typeItems.push({
+        value: type,
+        label: displayName
+      });
     });
   }
-    
-  // Tool filter - use all tools from statistics, not just from loaded messages
-  const toolFilter = document.getElementById('tool-filter');
-  
-  // Clear existing options except "All Tools"
-  while (toolFilter.options.length > 1) {
-    toolFilter.remove(1);
+
+  // Update the dropdown with new items
+  if (window.typeFilterDropdown) {
+    window.typeFilterDropdown.setItems(typeItems);
   }
-  
+}
+
+// Separate function to populate tool filter options
+function populateToolFilter() {
+  const toolItems = [];
+
   if (statistics && statistics.tools && statistics.tools.usage_counts) {
     // Get all tool names from statistics and sort them
     const allTools = Object.keys(statistics.tools.usage_counts).sort();
     allTools.forEach(tool => {
       const count = statistics.tools.usage_counts[tool];
-      // Show count in parentheses for better context
-      const option = new Option(`${tool} (${count})`, tool);
-      toolFilter.add(option);
+      toolItems.push({
+        value: tool,
+        label: `${tool} (${count.toLocaleString()})`,
+        count: count
+      });
     });
   } else {
     // Fallback to old method if statistics not available
@@ -92,33 +223,76 @@ function initializeFilters() {
     });
     const toolArray = Array.from(tools).sort();
     toolArray.forEach(tool => {
-      const option = new Option(tool, tool);
-      toolFilter.add(option);
+      toolItems.push({
+        value: tool,
+        label: tool
+      });
     });
   }
-    
-    
-  // Add event listeners
-  document.getElementById('type-filter').addEventListener('change', applyFilters);
-  document.getElementById('error-filter').addEventListener('change', applyFilters);
-  document.getElementById('tool-filter').addEventListener('change', applyFilters);
-  document.getElementById('search-input').addEventListener('input', debounce(applyFilters, 300));
-  document.getElementById('per-page').addEventListener('change', (e) => {
-    messagesPerPage = parseInt(e.target.value);
-    currentPage = 1;
-    displayMessages();
-  });
+
+  // Update the dropdown with new items
+  if (window.toolFilterDropdown) {
+    window.toolFilterDropdown.setItems(toolItems);
+  }
 }
+
+// Helper function for backward compatibility - provides selectedOptions interface
+function getFilterSelectedOptions(filterId) {
+  const dropdownMap = {
+    'type-filter': window.typeFilterDropdown,
+    'error-filter': window.errorFilterDropdown,
+    'tool-filter': window.toolFilterDropdown
+  };
+
+  const dropdown = dropdownMap[filterId];
+  return dropdown ? dropdown.selectedOptions : [];
+}
+
 
 // Apply filters
 async function applyFilters() {
-  const typeFilter = document.getElementById('type-filter').value;
-  const errorFilter = document.getElementById('error-filter').value;
-  const toolFilter = document.getElementById('tool-filter').value;
-  const searchTerm = document.getElementById('search-input').value.toLowerCase();
+  try {
+    console.log('Applying filters...');
+
+    // Get filter values with error handling
+    let typeFilter = [];
+    let errorFilter = [];
+    let toolFilter = [];
+
+    try {
+      const typeElement = document.getElementById('type-filter');
+      if (typeElement && typeElement.selectedOptions) {
+        typeFilter = Array.from(typeElement.selectedOptions).map(opt => opt.value).filter(v => v !== '');
+      }
+      console.log('Type filter:', typeFilter);
+    } catch (e) {
+      console.error('Error getting type filter:', e);
+    }
+
+    try {
+      const errorElement = document.getElementById('error-filter');
+      if (errorElement && errorElement.selectedOptions) {
+        errorFilter = Array.from(errorElement.selectedOptions).map(opt => opt.value).filter(v => v !== '');
+      }
+      console.log('Error filter:', errorFilter);
+    } catch (e) {
+      console.error('Error getting error filter:', e);
+    }
+
+    try {
+      const toolElement = document.getElementById('tool-filter');
+      if (toolElement && toolElement.selectedOptions) {
+        toolFilter = Array.from(toolElement.selectedOptions).map(opt => opt.value).filter(v => v !== '');
+      }
+      console.log('Tool filter:', toolFilter);
+    } catch (e) {
+      console.error('Error getting tool filter:', e);
+    }
+
+    const searchTerm = document.getElementById('search-input').value.toLowerCase();
     
   // Check if we have any active filters
-  const hasActiveFilters = typeFilter || errorFilter || toolFilter || searchTerm;
+  const hasActiveFilters = typeFilter.length > 0 || errorFilter.length > 0 || toolFilter.length > 0 || searchTerm;
     
   // If user is searching and we haven't loaded all messages, load them now
   if (searchTerm && !window.messagesFullyLoaded && !window.loadingMoreMessages) {
@@ -133,28 +307,59 @@ async function applyFilters() {
   }
     
   filteredMessages = allMessages.filter(message => {
-    // Type filter - handle tool_result as a special case
-    if (typeFilter) {
-      if (typeFilter === 'tool_result') {
-        // Show only messages with tool results
-        if (!message.has_tool_result) {return false;}
-      } else {
-        // For other types, check the actual type
-        // Task messages can have tool results, so don't exclude them
-        if (message.type !== typeFilter) {return false;}
-        // Only exclude tool results if it's not a task message
-        if (message.type !== 'task' && message.has_tool_result) {return false;}
+    // Type filter - handle multiple selections
+    if (typeFilter.length > 0) {
+      let matchesType = false;
+      for (const filter of typeFilter) {
+        if (filter === 'tool_result') {
+          // Show messages with tool results
+          if (message.has_tool_result) {
+            matchesType = true;
+            break;
+          }
+        } else {
+          // For other types, check the actual type
+          if (message.type === filter) {
+            // Only include if it's the right type and either not a tool result or it's a task message
+            if (!message.has_tool_result || message.type === 'task') {
+              matchesType = true;
+              break;
+            }
+          }
+        }
       }
+      if (!matchesType) {return false;}
     }
         
     // Error filter
-    if (errorFilter) {
-      if (errorFilter === 'errors-only' && !message.error) {return false;}
-      if (errorFilter === 'no-errors' && message.error) {return false;}
+    if (errorFilter.length > 0) {
+      let matchesError = false;
+      for (const filter of errorFilter) {
+        if (filter === 'errors-only' && message.error) {
+          matchesError = true;
+          break;
+        }
+        if (filter === 'no-errors' && !message.error) {
+          matchesError = true;
+          break;
+        }
+      }
+      if (!matchesError) {return false;}
     }
         
-    // Tool filter
-    if (toolFilter && !message.tools.some(t => t.name === toolFilter)) {return false;}
+    // Tool filter - only apply to message types that can have tools
+    if (toolFilter.length > 0) {
+      // Define message types that never have tools and should be exempt from tool filtering
+      const toolExemptTypes = new Set(['user', 'summary', 'compact_summary']);
+
+      // Only apply tool filter to message types that can have tools
+      if (!toolExemptTypes.has(message.type)) {
+        const messageToolNames = message.tools.map(t => t.name);
+        const hasMatchingTool = toolFilter.some(filter => messageToolNames.includes(filter));
+        if (!hasMatchingTool) {return false;}
+      }
+      // Tool-exempt messages pass through regardless of tool filter
+    }
         
         
     // Search filter
@@ -163,9 +368,69 @@ async function applyFilters() {
     return true;
   });
     
-  currentPage = 1;
-  sortMessages();
-  displayMessages();
+    currentPage = 1;
+    sortMessages();
+    displayMessages();
+    console.log('Filters applied successfully');
+  } catch (error) {
+    console.error('Error in applyFilters:', error);
+    // Try to continue with basic functionality
+    try {
+      displayMessages();
+    } catch (displayError) {
+      console.error('Error displaying messages:', displayError);
+    }
+  }
+}
+
+// Combined function that applies filters and saves selections to cookies
+async function applyFiltersAndSave() {
+  await applyFilters();
+
+  // Save filter selections to cookies (with project-specific key)
+  try {
+    saveFilterSelections(window.currentProject);
+  } catch (error) {
+    console.error('Error saving filter selections:', error);
+  }
+}
+
+// Restore filter selections from cookies
+function restoreFilterSelections() {
+  try {
+    const saved = loadFilterSelections(window.currentProject);
+
+    if (saved) {
+      // Restore dropdown selections
+      if (saved.typeFilter && saved.typeFilter.length > 0) {
+        window.typeFilterDropdown?.setSelectedValues(saved.typeFilter);
+      }
+
+      if (saved.errorFilter && saved.errorFilter.length > 0) {
+        window.errorFilterDropdown?.setSelectedValues(saved.errorFilter);
+      }
+
+      if (saved.toolFilter && saved.toolFilter.length > 0) {
+        window.toolFilterDropdown?.setSelectedValues(saved.toolFilter);
+      }
+
+      // Restore search term
+      if (saved.searchTerm) {
+        const searchInput = document.getElementById('search-input');
+        if (searchInput) {
+          searchInput.value = saved.searchTerm;
+        }
+      }
+
+      // Apply the restored filters (but don't save to avoid infinite recursion)
+      setTimeout(() => {
+        console.log('🔄 Applying restored filter selections');
+        applyFilters();
+      }, 100);
+    }
+  } catch (error) {
+    console.error('Error restoring filter selections:', error);
+  }
 }
 
 // Sort messages
@@ -234,9 +499,9 @@ function displayMessages() {
   const pageMessages = filteredMessages.slice(start, end);
     
   // Update count to show loaded vs total
-  const hasActiveFilters = document.getElementById('type-filter').value ||
-                           document.getElementById('error-filter').value ||
-                           document.getElementById('tool-filter').value ||
+  const hasActiveFilters = Array.from(document.getElementById('type-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('error-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('tool-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
                            document.getElementById('search-input').value;
     
   let countHTML;
@@ -324,9 +589,9 @@ function displayPagination() {
   if (isMessagesTab && window.totalMessageCount && !window.messagesFullyLoaded) {
     // For unloaded messages, calculate based on total count
     // But only for unfiltered view (filters require all data)
-    const hasActiveFilters = document.getElementById('type-filter').value ||
-                               document.getElementById('error-filter').value ||
-                               document.getElementById('tool-filter').value ||
+    const hasActiveFilters = Array.from(document.getElementById('type-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                               Array.from(document.getElementById('error-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                               Array.from(document.getElementById('tool-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
                                document.getElementById('search-input').value;
         
     if (!hasActiveFilters) {
@@ -359,9 +624,9 @@ function displayPagination() {
 async function goToPage(page) {
   // Calculate total pages based on virtual or actual data
   const isMessagesTab = document.getElementById('messages-tab').classList.contains('active');
-  const hasActiveFilters = document.getElementById('type-filter').value ||
-                           document.getElementById('error-filter').value ||
-                           document.getElementById('tool-filter').value ||
+  const hasActiveFilters = Array.from(document.getElementById('type-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('error-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('tool-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
                            document.getElementById('search-input').value;
     
   let totalItems = filteredMessages.length;
@@ -477,9 +742,9 @@ function showMessageDetail(index) {
   let originalIndex = -1;
   
   // Check if there are no active filters
-  const hasActiveFilters = document.getElementById('type-filter').value ||
-                           document.getElementById('error-filter').value ||
-                           document.getElementById('tool-filter').value ||
+  const hasActiveFilters = Array.from(document.getElementById('type-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('error-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('tool-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
                            document.getElementById('search-input').value;
   
   if (!hasActiveFilters) {
@@ -721,9 +986,9 @@ async function goToMessageRow() {
     
   // Check if we need to use virtual data
   const isMessagesTab = document.getElementById('messages-tab').classList.contains('active');
-  const hasActiveFilters = document.getElementById('type-filter').value ||
-                           document.getElementById('error-filter').value ||
-                           document.getElementById('tool-filter').value ||
+  const hasActiveFilters = Array.from(document.getElementById('type-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('error-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
+                           Array.from(document.getElementById('tool-filter').selectedOptions).map(opt => opt.value).filter(v => v !== '').length > 0 ||
                            document.getElementById('search-input').value;
     
   let totalItems = filteredMessages.length;
@@ -791,6 +1056,129 @@ async function exportMessagesToCSV() {
   downloadCSV(csvContent, `messages_export_${timestamp}.csv`);
 }
 
+async function exportMessagesToJSON() {
+  // Ensure all messages are loaded before exporting
+  if (!window.messagesFullyLoaded && !window.loadingMoreMessages) {
+    console.log('📥 Loading all messages for export...');
+    await loadMoreMessages();
+  }
+
+  // Prepare structured data for JSON export (preserve original data types and structure)
+  const data = filteredMessages.map(msg => {
+    const tools = msg.tools.map(t => ({ name: t.name, ...t }));
+    let msgType = msg.type;
+    if (msg.type === 'task' && msg.has_tool_result) {
+      msgType = 'task (tool result)';
+    } else if (msg.has_tool_result) {
+      msgType = 'tool result';
+    } else if (msg.type === 'compact_summary') {
+      msgType = 'compact summary';
+    }
+
+    return {
+      id: msg.id || null,
+      type: msgType,
+      originalType: msg.type,
+      message: msg.content || '(empty)',
+      timestamp: msg.timestamp,
+      timestampFormatted: formatTimestamp(msg.timestamp),
+      model: msg.model || null,
+      tokens: {
+        input: msg.tokens.input,
+        output: msg.tokens.output,
+        total: msg.tokens.input + msg.tokens.output,
+        formatted: `${msg.tokens.input}/${msg.tokens.output}`
+      },
+      tools: tools,
+      toolNames: tools.map(t => t.name),
+      toolCount: tools.length,
+      hasToolResult: msg.has_tool_result || false,
+      error: msg.error || null,
+      metadata: {
+        role: msg.role || null,
+        contentType: typeof msg.content,
+        contentLength: (msg.content || '').length,
+        hasNewlines: (msg.content || '').includes('\n'),
+        hasSpecialChars: /[",\n\r]/.test(msg.content || '')
+      }
+    };
+  });
+
+  const metadata = {
+    projectPath: window.currentProject || 'Unknown',
+    filterState: {
+      typeFilter: window.typeFilterDropdown?.getSelectedValues() || [],
+      errorFilter: window.errorFilterDropdown?.getSelectedValues() || [],
+      toolFilter: window.toolFilterDropdown?.getSelectedValues() || [],
+      searchTerm: document.getElementById('search-input')?.value || ''
+    },
+    totalMessages: allMessages.length,
+    filteredMessages: filteredMessages.length,
+    messageTypes: [...new Set(data.map(m => m.type))],
+    models: [...new Set(data.map(m => m.model).filter(Boolean))],
+    toolsUsed: [...new Set(data.flatMap(m => m.toolNames))],
+    dateRange: {
+      earliest: data.length > 0 ? Math.min(...data.map(m => new Date(m.timestamp).getTime())) : null,
+      latest: data.length > 0 ? Math.max(...data.map(m => new Date(m.timestamp).getTime())) : null
+    }
+  };
+
+  const headers = ['Type', 'Message', 'Timestamp', 'Model', 'Tokens', 'Tools', 'Metadata'];
+  const jsonContent = exportToJSON(data, headers, metadata);
+  const timestamp = new Date().toISOString().split('T')[0];
+  downloadJSON(jsonContent, `messages_export_${timestamp}.json`);
+}
+
+// Setup Clear Filters button functionality
+function setupClearFiltersButton() {
+  const clearBtn = document.getElementById('clear-filters-btn');
+
+  if (!clearBtn) {
+    console.warn('Clear filters button not found');
+    return;
+  }
+
+  clearBtn.addEventListener('click', async function() {
+    try {
+      console.log('🧹 Clearing all filters...');
+
+      // Clear all multi-select dropdowns
+      if (window.typeFilterDropdown) {
+        window.typeFilterDropdown.clearAll();
+      }
+
+      if (window.errorFilterDropdown) {
+        window.errorFilterDropdown.clearAll();
+      }
+
+      if (window.toolFilterDropdown) {
+        window.toolFilterDropdown.clearAll();
+      }
+
+      // Clear search input
+      const searchInput = document.getElementById('search-input');
+      if (searchInput) {
+        searchInput.value = '';
+      }
+
+      // Clear filter selections from cookies
+      if (typeof clearFilterSelections === 'function') {
+        clearFilterSelections(window.currentProject);
+      }
+
+      // Apply cleared filters
+      await applyFilters();
+
+      console.log('✅ All filters cleared successfully');
+
+    } catch (error) {
+      console.error('Error clearing filters:', error);
+    }
+  });
+
+  console.log('🧹 Clear filters button setup complete');
+}
+
 // Export public functions to make them accessible globally
 window.initializeFilters = initializeFilters;
 window.applyFilters = applyFilters;
@@ -803,3 +1191,4 @@ window.showMessageDetail = showMessageDetail;
 window.navigateMessage = navigateMessage;
 window.goToMessageRow = goToMessageRow;
 window.exportMessagesToCSV = exportMessagesToCSV;
+window.exportMessagesToJSON = exportMessagesToJSON;
